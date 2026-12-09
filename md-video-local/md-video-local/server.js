@@ -1,0 +1,32 @@
+const express=require("express"),crypto=require("crypto"),fs=require("fs"),path=require("path");
+try{fs.readFileSync(path.join(__dirname,".env"),"utf8").split(/\r?\n/).forEach(l=>{const m=l.match(/^\s*([A-Z_]+)\s*=\s*(.*?)\s*$/);if(m&&!(m[1] in process.env))process.env[m[1]]=m[2]})}catch{}
+const PORT=process.env.PORT||3000,USER=process.env.ADMIN_USER||"admin",PASS=process.env.ADMIN_PASS||"Admin@12345";
+const DATA=path.join(__dirname,"data"),UP=path.join(DATA,"uploads"),DBF=path.join(DATA,"leads.json");
+fs.mkdirSync(UP,{recursive:true});
+const load=()=>{try{return JSON.parse(fs.readFileSync(DBF,"utf8"))}catch{return[]}},save=a=>fs.writeFileSync(DBF,JSON.stringify(a,null,1));
+const salt=crypto.randomBytes(16),hash=p=>crypto.scryptSync(String(p),salt,32),H=hash(PASS),HU=hash(USER);
+const okLogin=(u,p)=>{const a=crypto.timingSafeEqual(hash(p),H),b=crypto.timingSafeEqual(hash(u),HU);return a&&b};
+const sessions=new Map(),fails=new Map(),posts=new Map();
+const cookie=r=>Object.fromEntries((r.headers.cookie||"").split(";").map(c=>c.trim().split("=")).filter(c=>c[0]));
+const authed=r=>{const t=cookie(r).sid,e=sessions.get(t);if(e&&e>Date.now())return t;sessions.delete(t);return null};
+const need=(q,s,n)=>authed(q)?n():s.status(401).json({error:"Chưa đăng nhập"});
+const hit=(m,k,max,ms)=>{const n=Date.now(),v=(m.get(k)||[]).filter(t=>n-t<ms);m.set(k,v);return v.length>=max};
+const app=express();app.disable("x-powered-by");app.use(express.json({limit:"8mb"}));
+app.use((q,s,n)=>{s.set({"X-Content-Type-Options":"nosniff","X-Frame-Options":"DENY","Referrer-Policy":"same-origin"});n()});
+app.post("/api/login",(q,s)=>{const ip=q.ip;if(hit(fails,ip,5,6e5))return s.status(429).json({error:"Sai quá nhiều lần, thử lại sau 10 phút"});
+const{username="",password=""}=q.body||{};if(!okLogin(username,password)){fails.get(ip).push(Date.now());return s.status(401).json({error:"Sai tên đăng nhập hoặc mật khẩu"})}
+const t=crypto.randomBytes(32).toString("hex");sessions.set(t,Date.now()+8*36e5);s.set("Set-Cookie","sid="+t+"; HttpOnly; SameSite=Strict; Path=/; Max-Age=28800");s.json({ok:true})});
+app.post("/api/logout",(q,s)=>{sessions.delete(cookie(q).sid);s.set("Set-Cookie","sid=; Max-Age=0; Path=/");s.json({ok:true})});
+app.get("/api/me",(q,s)=>s.json({admin:!!authed(q)}));
+app.post("/api/leads",(q,s)=>{if(hit(posts,q.ip,20,36e5))return s.status(429).json({error:"Gửi quá nhiều"});
+const b=q.body||{},r=b.rec||{},c=(v,n)=>String(v||"").slice(0,n),name=c(r.name,100),phone=c(r.phone,30);
+if(!name.trim()||phone.replace(/\D/g,"").length<8)return s.status(400).json({error:"Thiếu họ tên hoặc số điện thoại"});
+const id=Date.now().toString(36)+crypto.randomBytes(3).toString("hex"),files=[];
+(Array.isArray(b.imgs)?b.imgs.slice(0,6):[]).forEach((d,i)=>{const m=/^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+\/=]+)$/.exec(d||"");if(!m)return;const buf=Buffer.from(m[2],"base64");if(buf.length>600e3)return;const f=id+"_"+i+"."+(m[1]=="jpeg"?"jpg":m[1]);fs.writeFileSync(path.join(UP,f),buf);files.push(f)});
+const a=load();a.unshift({id,name,phone,email:c(r.email,120),pkg:c(r.pkg,120),note:c(r.note,2000),texts:(Array.isArray(r.texts)?r.texts.slice(0,6):[]).map(t=>c(t,2000)),images:files,createdAt:Date.now()});save(a);s.json({ok:true})});
+app.get("/api/leads",(q,s)=>need(q,s,()=>s.json(load())));
+app.delete("/api/leads/:id",(q,s)=>need(q,s,()=>{const a=load(),l=a.find(x=>x.id===q.params.id);if(!l)return s.status(404).json({error:"Không thấy"});
+l.images.forEach(f=>{try{fs.unlinkSync(path.join(UP,path.basename(f)))}catch{}});save(a.filter(x=>x!==l));s.json({ok:true})}));
+app.get("/api/img/:f",(q,s)=>need(q,s,()=>{const f=path.basename(q.params.f);if(!/^[\w]+\.(jpg|png|webp)$/.test(f))return s.sendStatus(400);const p=path.join(UP,f);fs.existsSync(p)?s.sendFile(p):s.sendStatus(404)}));
+app.use(express.static(path.join(__dirname,"public")));
+app.listen(PORT,"127.0.0.1",()=>console.log("Website: http://localhost:"+PORT+"\nQuản lý: http://localhost:"+PORT+"/admin.html  (tài khoản: "+USER+")"));
