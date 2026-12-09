@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: editor-mkt-aduy
+    runtime: node
+    plan: starter
+    rootDir: md-video-local/md-video-local
+    buildCommand: npm install
+    startCommand: npm start
+    disk:
+      name: editor-mkt-aduy-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATA_DIR
+        value: /var/data
+      - key: ADMIN_USER
+        sync: false
+      - key: ADMIN_PASS
+        sync: false
