@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Liên hệ tư vấn</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:16px system-ui,sans-serif;background:#f3f5f9;color:#182230}.wrap{max-width:680px;margin:48px auto;padding:24px}.card{background:#fff;border-radius:16px;padding:28px;box-shadow:0 8px 30px #18223012}h1{margin-top:0}label{display:block;font-weight:600;margin:16px 0 6px}input,textarea,button{width:100%;padding:12px;border:1px solid #ccd3df;border-radius:8px;font:inherit}textarea{min-height:110px}button{margin-top:20px;background:#175cd3;color:#fff;border:0;font-weight:700;cursor:pointer}button:disabled{opacity:.6}.hint{color:#667085;font-size:14px}.status{margin-top:14px}
+</style></head><body><main class="wrap"><section class="card"><h1>Đăng ký tư vấn</h1><p>Điền thông tin bên dưới. Chúng tôi sẽ liên hệ lại với bạn.</p>
+<form id="lead"><label for="name">Họ và tên *</label><input id="name" required maxlength="100">
+<label for="phone">Số điện thoại *</label><input id="phone" required inputmode="tel" maxlength="30">
+<label for="email">Email</label><input id="email" type="email" maxlength="120">
+<label for="pkg">Nhu cầu / gói dịch vụ</label><input id="pkg" maxlength="120">
+<label for="note">Nội dung cần tư vấn</label><textarea id="note" maxlength="2000"></textarea>
+<label for="images">Ảnh đính kèm (tối đa 6 ảnh, mỗi ảnh 600 KB)</label><input id="images" type="file" accept="image/jpeg,image/png,image/webp" multiple>
+<p class="hint">Thông tin được gửi tới hệ thống quản lý của đơn vị.</p><button id="submit" type="submit">Gửi thông tin</button><p class="status" id="status" role="status"></p></form></section></main>
+<script>
+const form=document.getElementById("lead"),statusEl=document.getElementById("status"),button=document.getElementById("submit");
+const readImage=file=>new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(file)});
+form.addEventListener("submit",async event=>{event.preventDefault();button.disabled=true;statusEl.textContent="Đang gửi...";
+try{const files=[...document.getElementById("images").files];if(files.length>6)throw new Error("Chỉ được chọn tối đa 6 ảnh.");if(files.some(file=>file.size>600000))throw new Error("Mỗi ảnh phải nhỏ hơn 600 KB.");
+const imgs=await Promise.all(files.map(readImage));const response=await fetch("/api/leads",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({rec:{name:document.getElementById("name").value,phone:document.getElementById("phone").value,email:document.getElementById("email").value,pkg:document.getElementById("pkg").value,note:document.getElementById("note").value},imgs})});
+const result=await response.json();if(!response.ok)throw new Error(result.error||"Không gửi được thông tin.");form.reset();statusEl.textContent="Đã gửi thông tin thành công.";
+}catch(error){statusEl.textContent=error.message||"Có lỗi xảy ra."}finally{button.disabled=false}});
+</script></body></html>
